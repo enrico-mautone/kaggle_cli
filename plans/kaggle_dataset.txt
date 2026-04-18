@@ -1,0 +1,87 @@
+# Specifica: Script Python per upload dataset su Kaggle
+
+## Scopo
+Script CLI che accetta il percorso di un file o cartella di dataset e lo carica su Kaggle come nuovo dataset o aggiorna una versione esistente.
+
+---
+
+## Invocazione
+
+```
+python upload_kaggle.py <percorso> [opzioni]
+```
+
+### Argomenti posizionali
+
+- `percorso` — percorso assoluto o relativo al file o alla cartella da caricare
+
+### Opzioni
+
+- `--title` — titolo del dataset su Kaggle (default: nome del file/cartella)
+- `--slug` — identificatore URL del dataset (default: ricavato dal title, lowercase, senza spazi)
+- `--public` / `--private` — visibilità del dataset (default: private)
+- `--update` — se il dataset esiste già, crea una nuova versione invece di fallire
+- `--message` — messaggio di versione, usato solo con `--update` (default: "New version")
+- `--dry-run` — simula l'operazione senza caricare nulla
+
+---
+
+## Comportamento
+
+1. Valida che il percorso esista e che le credenziali Kaggle siano configurate (file `~/.kaggle/kaggle.json` o variabili d'ambiente `KAGGLE_USERNAME` e `KAGGLE_KEY`).
+2. Se il percorso è un file singolo, crea una cartella temporanea e copia il file al suo interno prima di procedere.
+3. Genera il file `dataset-metadata.json` nella cartella, con i campi `title`, `id` (formato `username/slug`) e `licenses`.
+4. Se `--update` non è specificato e il dataset esiste già su Kaggle, lo script termina con errore e messaggio esplicativo.
+5. Se `--update` è specificato e il dataset non esiste ancora, lo script lo crea ignorando il flag.
+6. Esegue il caricamento tramite la libreria `kaggle` Python.
+7. Al termine stampa l'URL pubblico del dataset.
+
+---
+
+## Credenziali
+
+Lo script cerca le credenziali nel seguente ordine di priorità:
+
+1. Variabili d'ambiente `KAGGLE_USERNAME` e `KAGGLE_KEY`
+2. File `~/.kaggle/kaggle.json`
+
+Se nessuna delle due è disponibile, lo script termina con un errore chiaro e indica come ottenere le credenziali dal profilo Kaggle.
+
+---
+
+## Output atteso (stdout)
+
+```
+[INFO] Credenziali Kaggle trovate.
+[INFO] Percorso validato: /dati/train.csv
+[INFO] Creazione metadata: username/train-csv
+[INFO] Caricamento in corso...
+[OK]   Dataset caricato: https://www.kaggle.com/datasets/username/train-csv
+```
+
+In caso di errore:
+
+```
+[ERRORE] Il dataset "username/train-csv" esiste già. Usa --update per aggiornarlo.
+```
+
+---
+
+## Dipendenze
+
+- `kaggle` — libreria ufficiale Kaggle API
+- `argparse` — gestione argomenti CLI (stdlib)
+- `shutil` — copia file in cartella temporanea (stdlib)
+- `json` — generazione metadata (stdlib)
+- `tempfile` — cartella temporanea se input è file singolo (stdlib)
+
+---
+
+## Casi limite gestiti
+
+- Il percorso non esiste → errore con messaggio
+- Credenziali mancanti o non valide → errore con istruzioni
+- Dataset già esistente senza `--update` → errore bloccante
+- Cartella vuota → errore prima del caricamento
+- Slug con caratteri non validi → sanitizzazione automatica (spazi→trattini, tutto lowercase)
+- File superiore a 100 GB → warning prima del caricamento (limite Kaggle)
