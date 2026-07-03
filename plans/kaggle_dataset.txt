@@ -74,6 +74,7 @@ In caso di errore:
 - `shutil` — copia file in cartella temporanea (stdlib)
 - `json` — generazione metadata (stdlib)
 - `tempfile` — cartella temporanea se input è file singolo (stdlib)
+- `rich` — output formattato (stdout)
 
 ---
 

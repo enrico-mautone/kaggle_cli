@@ -1,0 +1,117 @@
+# Specifica: Script Python per esecuzione di un notebook locale su Kaggle
+
+## Scopo
+Script CLI che accetta il percorso di un file `.ipynb` locale e ne orchestra l'esecuzione su Kaggle, scaricando l'output al termine.
+
+---
+
+## Invocazione
+
+```
+python run_kaggle.py <percorso_notebook> [opzioni]
+```
+
+### Argomenti posizionali
+
+- `percorso_notebook` — percorso assoluto o relativo al file `.ipynb` da eseguire
+
+### Opzioni
+
+- `--dataset` — slug di un dataset Kaggle da montare (`username/nome-dataset`), ripetibile per più dataset
+- `--gpu` — abilita acceleratore GPU (default: CPU)
+- `--tpu` — abilita acceleratore TPU (default: CPU)
+- `--public` / `--private` — visibilità del kernel su Kaggle (default: private)
+- `--output-dir` — cartella locale dove salvare l'output (default: `./kaggle_output`)
+- `--timeout` — secondi massimi di attesa per il completamento (default: 3600)
+- `--poll-interval` — secondi tra un controllo di stato e il successivo (default: 30)
+- `--no-download` — non scaricare l'output al termine, solo eseguire
+- `--dry-run` — simula l'operazione senza inviare nulla a Kaggle
+
+---
+
+## Comportamento
+
+1. Valida che il file `.ipynb` esista e sia un JSON valido.
+2. Verifica che le credenziali Kaggle siano disponibili (stessa logica dello script di upload).
+3. Genera il file `kernel-metadata.json` nella stessa cartella del notebook, con i campi: `id`, `title`, `code_file`, `language`, `kernel_type`, `is_private`, `enable_gpu`, `enable_tpu`, `dataset_sources`.
+4. Carica e avvia il kernel su Kaggle tramite `kaggle kernels push`.
+5. Entra in un loop di polling che interroga lo stato del kernel ogni `--poll-interval` secondi, stampando aggiornamenti a stdout.
+6. Se il kernel termina con stato `complete`, scarica l'output nella cartella `--output-dir` (salvo `--no-download`).
+7. Se il kernel termina con stato `error`, scarica comunque l'output (per ispezionare i log) e termina con exit code 1.
+8. Se viene superato il `--timeout`, lo script stampa un warning, non scarica nulla e termina con exit code 2.
+
+---
+
+## Ciclo di vita del kernel
+
+```
+push → queued → running → complete
+                        ↘ error
+```
+
+Lo stato viene interrogato tramite `kaggle kernels status username/slug` e mostrato in tempo reale a stdout.
+
+---
+
+## Output atteso (stdout)
+
+```
+[INFO] Credenziali Kaggle trovate.
+[INFO] Notebook validato: /notebooks/train.ipynb
+[INFO] Metadata generato: username/train
+[INFO] Kernel inviato a Kaggle.
+[INFO] Stato: queued (0:00:15)
+[INFO] Stato: running (0:00:45)
+[INFO] Stato: running (0:01:15)
+[OK]   Kernel completato in 0:04:32.
+[INFO] Download output in corso...
+[OK]   Output salvato in: ./kaggle_output/
+```
+
+In caso di errore del kernel:
+
+```
+[ERRORE] Kernel terminato con stato: error
+[INFO]   Log scaricati in: ./kaggle_output/
+```
+
+In caso di timeout:
+
+```
+[WARNING] Timeout raggiunto dopo 3600s. Il kernel potrebbe essere ancora in esecuzione su Kaggle.
+```
+
+---
+
+## Struttura dell'output scaricato
+
+```
+kaggle_output/
+├── train.ipynb          # notebook eseguito con output delle celle
+└── logs/
+    └── kernel_log.txt   # log grezzo restituito da Kaggle
+```
+
+---
+
+## Dipendenze
+
+- `kaggle` — libreria ufficiale Kaggle API
+- `argparse` — gestione argomenti CLI (stdlib)
+- `json` — validazione notebook e generazione metadata (stdlib)
+- `time` — polling loop (stdlib)
+- `subprocess` — invocazione comandi `kaggle` CLI (stdlib)
+- `shutil` — gestione cartelle di output (stdlib)
+
+---
+
+## Casi limite gestiti
+
+- File non è un `.ipynb` valido → errore prima dell'invio
+- Credenziali mancanti o non valide → errore con istruzioni
+- Kernel con stesso slug già esistente → sovrascrittura automatica (push aggiorna sempre)
+- GPU e TPU specificati insieme → errore bloccante con messaggio
+- Timeout superato → warning, exit code 2, nessun file scaricato
+- Cartella `--output-dir` già esistente → i file vengono sovrascritti senza errore
+- Notebook con path di dataset non esistente su Kaggle → errore al momento del push con messaggio esplicativo
+- Interruzione manuale (CTRL+C) → messaggio che informa che il kernel potrebbe continuare su Kaggle
